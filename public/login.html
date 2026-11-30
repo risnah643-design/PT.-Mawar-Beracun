@@ -42,8 +42,9 @@
           body: JSON.stringify({ username: qs('username').value.trim(), password: qs('password').value })
         });
         localStorage.setItem('retail_user', JSON.stringify(res.user));
+        localStorage.setItem('retail_token', res.token);
         localStorage.setItem('isLoggedIn', 'true');
-        window.location.href = 'index.html';
+        window.location.href = res.user.role === 'CASHIER' ? 'kasir.html' : 'index.html';
       } catch (err) {
         setStatus('login-status', err.message, false);
       }

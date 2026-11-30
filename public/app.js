@@ -6,13 +6,25 @@ function requireAuth(roles) {
   if (!user) { window.location.href = 'login.html'; return null; }
   if (roles && !roles.includes(user.role)) {
     alert('Anda tidak memiliki akses ke halaman ini.');
-    window.location.href = 'index.html';
+    window.location.href = user.role === 'CASHIER' ? 'kasir.html' : 'index.html';
     return null;
   }
   return user;
 }
-function logout() {
+async function logout() {
+  const token = localStorage.getItem('retail_token');
+  if (token) {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch (err) {
+      console.error('Logout request failed:', err);
+    }
+  }
   localStorage.removeItem('retail_user');
+  localStorage.removeItem('retail_token');
   localStorage.removeItem('isLoggedIn');
   window.location.href = 'login.html';
 }
@@ -25,14 +37,21 @@ function fmtDate(s) {
   return isNaN(d) ? s : d.toLocaleString('id-ID');
 }
 async function api(path, options = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
-  });
+  const headers = new Headers(options.headers || {});
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const token = localStorage.getItem('retail_token');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(path, { ...options, headers });
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/api/auth/login')) {
+      localStorage.removeItem('retail_user');
+      localStorage.removeItem('retail_token');
+      localStorage.removeItem('isLoggedIn');
+      window.location.href = 'login.html';
+    }
     const err = new Error(data.message || 'Permintaan gagal');
     err.status = res.status; err.data = data; throw err;
   }
@@ -42,10 +61,11 @@ function qs(id) { return document.getElementById(id); }
 function renderNav(active) {
   const user = getUser();
   const links = [
-    { href: 'index.html', label: 'Dashboard', key: 'dashboard', roles: ['OWNER','RETAIL_MANAGER','CASHIER'] },
+    { href: 'index.html', label: 'Dashboard', key: 'dashboard', roles: ['OWNER','RETAIL_MANAGER'] },
     { href: 'kasir.html', label: 'Kasir (POS)', key: 'kasir', roles: ['OWNER','RETAIL_MANAGER','CASHIER'] },
     { href: 'stok.html', label: 'Stok Retail', key: 'stok', roles: ['OWNER','RETAIL_MANAGER','CASHIER'] },
     { href: 'restock.html', label: 'Permintaan Restock', key: 'restock', roles: ['OWNER','RETAIL_MANAGER'] },
+    { href: 'produk.html', label: 'Kelola Produk', key: 'produk', roles: ['OWNER'] },
   ];
   const nav = document.getElementById('app-nav');
   if (!nav) return;
@@ -60,10 +80,13 @@ async function loadRetailOptions(selectId, { includeAll = false, allLabel = 'Sem
   const sel = qs(selectId);
   if (!sel) return [];
   const { data } = await api('/api/retails');
-  const retails = (data || []).filter(r => r.is_active);
+  const user = getUser();
+  let retails = (data || []).filter(r => r.is_active);
+  if (user && user.role !== 'OWNER') {
+    retails = retails.filter(r => r.id === user.retail_id);
+  }
   sel.innerHTML = `${includeAll ? `<option value="">${allLabel}</option>` : ''}` +
     retails.map(r => `<option value="${r.id}">${r.name} (${r.code})</option>`).join('');
-  const user = getUser();
   if (user && user.retail_id && retails.some(r => r.id === user.retail_id)) sel.value = user.retail_id;
   return retails;
 }

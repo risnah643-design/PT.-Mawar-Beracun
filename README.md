@@ -1,8 +1,19 @@
 # ms-04-retail (Retail Service)
 
+## Cara paling mudah di laptop ini
+
+1. Aktifkan **Laragon** atau **XAMPP**.
+2. Pada Laragon, klik **Start All**. Pada XAMPP, klik **Start** pada MySQL.
+3. Double-click [jalankan.bat](jalankan.bat).
+4. Jika browser belum terbuka, buka `http://localhost:3004`.
+5. Untuk menghentikan aplikasi, tekan `Ctrl+C` pada jendela hitam, lalu tutup jendela.
+
+File `jalankan.bat` otomatis memasang dependency, membuat database, dan menjalankan aplikasi.
+
 Service **Retail** untuk tugas microservices rantai pasok. Bagian ini mencakup tanggung jawab:
 - **Kasir (POS)**: transaksi penjualan multi-item, metode bayar tunai/QRIS (simulasi), riwayat & pembatalan.
 - **Stok retail**: lihat stok per retail, stok tersedia vs reserved, minimum stok, set/atur stok.
+- **Kelola produk**: owner dapat menambah produk dan memperbarui SKU, nama, satuan, harga jual, serta harga modal.
 - **Permintaan restock**: buat permintaan restock ke gudang, alur status (REQUESTED → APPROVED → SHIPPED → RECEIVED/CANCELLED), konfirmasi penerimaan menambah stok.
 - **Dashboard**: ringkasan omzet/transaksi/laba-rugi (HPP/COGS), penjualan harian, analisis barang terjual, perbandingan antar retail, peringatan stok menipis.
 
@@ -19,7 +30,7 @@ Service **Retail** untuk tugas microservices rantai pasok. Bagian ini mencakup t
 - `src/services/` — logika bisnis (retail, stock, sales/POS, restock, dashboard)
 - `src/routes/index.js` — definisi REST API `/api/*`
 - `src/server.js` — bootstrap Express
-- `public/` — UI: `login.html`, `index.html` (dashboard), `kasir.html` (POS), `stok.html`, `restock.html`
+- `public/` — UI: `login.html`, `index.html` (dashboard), `kasir.html` (POS), `stok.html`, `restock.html`, `produk.html`
 
 ## Prasyarat
 - Node.js 18+ (disarankan)
@@ -49,10 +60,12 @@ Service **Retail** untuk tugas microservices rantai pasok. Bagian ini mencakup t
 5. Buka browser: `http://localhost:3004`
 
 ## Akun Demo (UI)
-Login sederhana untuk simulasi peran (pada integrasi penuh, autentikasi/otorisasi dilakukan Gateway JWT):
+Login lokal untuk simulasi peran; API memeriksa bearer token demo dan hak akses per peran:
 - `kasir` / `123` — role CASHIER (retail-01)
 - `manajer` / `123` — role RETAIL_MANAGER (retail-01)
 - `owner` / `123` — role OWNER (semua retail)
+
+Sesi demo disimpan di memori server, jadi pengguna perlu login ulang setelah server dimulai ulang. Hak akses menu dan API dibatasi berdasarkan peran dan cabang: kasir dapat mengakses POS dan melihat stok cabangnya; manajer dapat mengelola stok serta permintaan restock cabangnya; owner dapat melihat semua cabang dan mengelola produk. Ini tetap autentikasi demo, bukan pengganti identity provider untuk deployment produksi.
 
 ## API Utama
 Base URL: `/api`
@@ -64,6 +77,8 @@ Base URL: `/api`
   - `GET /retails`, `GET /retails/:id`, `POST /retails`, `PUT /retails/:id`, `DELETE /retails/:id` (soft deactivate)
 - **Commodity & Stok**
   - `GET /commodities`
+  - `POST /commodities` `{ sku, name, unit, selling_price, cost_price }`
+  - `PUT /commodities/:id` `{ sku, name, unit, selling_price, cost_price }`
   - `GET /stocks?retail_id=`
   - `POST /stocks` `{ retail_id, commodity_id, quantity?, min_stock? }`
 - **POS / Sales**

@@ -25,7 +25,7 @@
           <tbody id="stock-body"></tbody>
         </table></div>
       </div>
-      <div class="card">
+      <div class="card" id="stock-editor">
         <h3>Tambah / Atur Stok</h3>
         <p class="muted">Gunakan untuk set stok awal, koreksi, atau pengaturan minimum stok per barang di retail.</p>
         <label>Retail</label>
@@ -43,12 +43,15 @@
   </div>
   <script src="app.js"></script>
   <script>
-    requireAuth();
+    const user = requireAuth();
     renderNav('stok');
+    if (user.role === 'CASHIER') qs('stock-editor').hidden = true;
     async function init() {
       await loadRetailOptions('retailId');
-      await loadRetailOptions('u-retail');
-      await loadCommodityOptions('u-commodity');
+      if (user.role !== 'CASHIER') {
+        await loadRetailOptions('u-retail');
+        await loadCommodityOptions('u-commodity');
+      }
       qs('retailId').addEventListener('change', loadStocks);
       await loadStocks();
     }

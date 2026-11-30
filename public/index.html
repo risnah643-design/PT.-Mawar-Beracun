@@ -49,7 +49,8 @@
   </div>
   <script src="app.js"></script>
   <script>
-    const user = requireAuth();
+    const user = requireAuth(['OWNER','RETAIL_MANAGER']);
+    if (user) {
     renderNav('dashboard');
 
     async function loadDashboard() {
@@ -96,6 +97,7 @@
       if (user.role !== 'OWNER') qs('f-retail').disabled = true;
       await loadDashboard();
     })();
+    }
   </script>
 </body>
 </html>

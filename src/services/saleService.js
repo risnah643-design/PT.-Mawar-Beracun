@@ -13,7 +13,7 @@ function normalizeItems(body) {
 async function createSale(payload) {
   const retailId = payload.retail_id || payload.retailId;
   const cashierName = payload.cashier_name || payload.cashierName || 'Kasir';
-  const paymentMethod = String(payload.payment_method || payload.paymentMethod || 'CASH').toUpper();
+  const paymentMethod = String(payload.payment_method || payload.paymentMethod || 'CASH').toUpperCase();
   const requestedStatus = String(payload.status || 'COMPLETED').toUpperCase();
   const status = requestedStatus === 'PENDING' ? 'PENDING' : 'COMPLETED';
   const itemsIn = normalizeItems(payload);
