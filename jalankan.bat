@@ -8,17 +8,37 @@ echo  Menyiapkan Aplikasi Ms-04 Retail
 echo ======================================
 echo.
 
-where node >nul 2>nul
+where bun >nul 2>nul
 if errorlevel 1 (
-  echo ERROR: Node.js belum terpasang atau belum dikenali.
-  echo Instal Node.js versi 18 atau lebih baru, lalu jalankan file ini lagi.
+  echo ERROR: Bun belum terpasang atau belum dikenali.
+  echo Instal Bun versi 1.4 atau lebih baru, lalu jalankan file ini lagi.
+  pause
+  exit /b 1
+)
+
+for /f "tokens=1,2 delims=." %%A in ('bun --version') do (
+  set "BUN_MAJOR=%%A"
+  set "BUN_MINOR=%%B"
+)
+if not defined BUN_MAJOR (
+  echo ERROR: Versi Bun tidak dapat diperiksa.
+  pause
+  exit /b 1
+)
+if %BUN_MAJOR% LSS 1 (
+  echo ERROR: Retail memerlukan Bun versi 1.4 atau lebih baru.
+  pause
+  exit /b 1
+)
+if %BUN_MAJOR% EQU 1 if %BUN_MINOR% LSS 4 (
+  echo ERROR: Retail memerlukan Bun versi 1.4 atau lebih baru.
   pause
   exit /b 1
 )
 
 if not exist node_modules (
-  echo Menginstal dependency Node.js...
-  call npm.cmd install
+  echo Menginstal dependency dengan Bun...
+  call bun install
   if errorlevel 1 (
     echo ERROR: Dependency gagal diinstal.
     pause
@@ -103,7 +123,7 @@ echo Setelah muncul alamat http://localhost:3004, browser akan dibuka.
 echo.
 
 start "" "http://localhost:3004"
-call npm.cmd start
+call bun run start
 
 if errorlevel 1 (
   echo.

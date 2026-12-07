@@ -139,7 +139,6 @@
         setStatus('product-status', result.message, true);
         resetForm();
         await loadProducts();
-        setStatus('product-status', result.message, true);
       } catch (err) {
         setStatus('product-status', err.message, false);
       }

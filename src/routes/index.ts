@@ -1,60 +1,71 @@
-const express = require('express');
-const { randomUUID } = require('crypto');
-const retailService = require('../services/retailService');
-const commodityService = require('../services/commodityService');
-const saleService = require('../services/saleService');
-const restockService = require('../services/restockService');
-const dashboardService = require('../services/dashboardService');
-const { listStocks, upsertStock, httpError } = require('../services/stockService');
+import express, { NextFunction, Request, RequestHandler, Response } from 'express';
+import { randomUUID } from 'crypto';
+import * as retailService from '../services/retailService';
+import * as commodityService from '../services/commodityService';
+import * as saleService from '../services/saleService';
+import * as restockService from '../services/restockService';
+import * as dashboardService from '../services/dashboardService';
+import { listStocks, upsertStock, httpError } from '../services/stockService';
+import type { DemoUser, UserRole } from '../types/auth';
 
 const router = express.Router();
-const sessions = new Map();
+const sessions = new Map<string, DemoUser>();
 
-const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const asyncHandler = (
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>
+): RequestHandler => (req, res, next) => {
+  Promise.resolve(fn(req, res, next)).catch(next);
+};
 
-function authenticate(req, res, next) {
+function authenticate(req: Request, res: Response, next: NextFunction): void {
   const authorization = req.get('authorization') || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   const session = match && sessions.get(match[1]);
   if (!session) {
-    return res.status(401).json({ message: 'Sesi login tidak valid. Silakan login kembali.' });
+    res.status(401).json({ message: 'Sesi login tidak valid. Silakan login kembali.' });
+    return;
   }
   req.authToken = match[1];
   req.user = session;
   next();
 }
 
-function requireRoles(...roles) {
+function requireRoles(...roles: UserRole[]): RequestHandler {
   return (req, res, next) => {
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ message: 'Anda tidak memiliki akses ke fitur ini.' });
+      res.status(403).json({ message: 'Anda tidak memiliki akses ke fitur ini.' });
+      return;
     }
     next();
   };
 }
 
-function assertRetailAccess(user, retailId) {
+function assertRetailAccess(user: DemoUser, retailId: unknown): void {
   if (user.role !== 'OWNER' && retailId !== user.retail_id) {
     throw httpError(403, 'Anda hanya dapat mengakses data cabang sendiri');
   }
 }
 
-function scopedRetailId(user, requestedRetailId) {
+function scopedRetailId(user: DemoUser, requestedRetailId: string | undefined): string | undefined {
   if (user.role === 'OWNER') return requestedRetailId || undefined;
   if (requestedRetailId) assertRetailAccess(user, requestedRetailId);
-  return user.retail_id;
+  return user.retail_id || undefined;
 }
 
-async function getAuthorizedSale(user, id) {
+async function getAuthorizedSale(user: DemoUser, id: string) {
   const sale = await saleService.getSaleById(id);
   if (sale) assertRetailAccess(user, sale.retail_id);
   return sale;
 }
 
+function queryString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 // Demo authentication. A full deployment should use the API gateway's identity provider.
 router.post('/auth/login', (req, res) => {
   const { username, password } = req.body || {};
-  const users = {
+  const users: Record<string, DemoUser> = {
     kasir: { username: 'kasir', role: 'CASHIER', retail_id: 'retail-01', name: 'Kasir 1' },
     manajer: { username: 'manajer', role: 'RETAIL_MANAGER', retail_id: 'retail-01', name: 'Manajer Retail' },
     owner: { username: 'owner', role: 'OWNER', retail_id: null, name: 'Owner' }
@@ -121,7 +132,7 @@ router.put('/commodities/:id', requireRoles('OWNER'), asyncHandler(async (req, r
 
 // Stocks
 router.get('/stocks', asyncHandler(async (req, res) => {
-  const retailId = scopedRetailId(req.user, req.query.retail_id || req.query.retailId);
+  const retailId = scopedRetailId(req.user, queryString(req.query.retail_id || req.query.retailId));
   const data = await listStocks({ retailId });
   res.json({ data });
 }));
@@ -146,13 +157,13 @@ router.post('/sales', asyncHandler(async (req, res) => {
   res.status(201).json({ message: 'Transaksi berhasil diproses', data: result.sale, warnings: result.warnings });
 }));
 router.get('/sales', asyncHandler(async (req, res) => {
-  const retailId = scopedRetailId(req.user, req.query.retail_id || req.query.retailId);
+  const retailId = scopedRetailId(req.user, queryString(req.query.retail_id || req.query.retailId));
   const data = await saleService.listSales({
     retailId,
-    status: req.query.status,
-    from: req.query.from,
-    to: req.query.to,
-    limit: req.query.limit
+    status: queryString(req.query.status),
+    from: queryString(req.query.from),
+    to: queryString(req.query.to),
+    limit: queryString(req.query.limit)
   });
   res.json({ data });
 }));
@@ -189,10 +200,10 @@ router.post('/restock-requests', requireRoles('OWNER', 'RETAIL_MANAGER'), asyncH
   res.status(201).json({ message: 'Permintaan restock berhasil dibuat', data });
 }));
 router.get('/restock-requests', requireRoles('OWNER', 'RETAIL_MANAGER'), asyncHandler(async (req, res) => {
-  const retailId = scopedRetailId(req.user, req.query.retail_id || req.query.retailId);
+  const retailId = scopedRetailId(req.user, queryString(req.query.retail_id || req.query.retailId));
   const data = await restockService.listRestockRequests({
     retailId,
-    status: req.query.status
+    status: queryString(req.query.status)
   });
   res.json({ data });
 }));
@@ -219,30 +230,33 @@ router.post('/restock-requests/:id/confirm', requireRoles('OWNER', 'RETAIL_MANAG
 
 // Dashboard
 router.get('/dashboard/overview', requireRoles('OWNER', 'RETAIL_MANAGER'), asyncHandler(async (req, res) => {
-  const retailId = scopedRetailId(req.user, req.query.retail_id || req.query.retailId);
+  const retailId = scopedRetailId(req.user, queryString(req.query.retail_id || req.query.retailId));
   const data = await dashboardService.getOverview({
     retailId,
-    from: req.query.from,
-    to: req.query.to
+    from: queryString(req.query.from),
+    to: queryString(req.query.to)
   });
   res.json({ data });
 }));
 router.get('/dashboard/retails/compare', requireRoles('OWNER', 'RETAIL_MANAGER'), asyncHandler(async (req, res) => {
-  let data = await dashboardService.getProfitByRetail({ from: req.query.from, to: req.query.to });
+  let data = await dashboardService.getProfitByRetail({
+    from: queryString(req.query.from),
+    to: queryString(req.query.to)
+  });
   if (req.user.role !== 'OWNER') {
     data = data.filter(retail => retail.retail_id === req.user.retail_id);
   }
   res.json({ data });
 }));
 router.get('/dashboard/items/analysis', requireRoles('OWNER', 'RETAIL_MANAGER'), asyncHandler(async (req, res) => {
-  const retailId = scopedRetailId(req.user, req.query.retail_id || req.query.retailId);
+  const retailId = scopedRetailId(req.user, queryString(req.query.retail_id || req.query.retailId));
   const data = await dashboardService.getItemAnalysis({
     retailId,
-    from: req.query.from,
-    to: req.query.to,
-    limit: req.query.limit
+    from: queryString(req.query.from),
+    to: queryString(req.query.to),
+    limit: queryString(req.query.limit)
   });
   res.json({ data });
 }));
 
-module.exports = router;
+export default router;

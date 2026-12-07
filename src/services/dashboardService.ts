@@ -1,6 +1,13 @@
-const pool = require('../config/db');
+import pool from '../config/db';
+import type { RowDataPacket } from 'mysql2';
 
-function dateFilters(alias, { from, to, retailId }, params) {
+interface DashboardFilters {
+  retailId?: string;
+  from?: string;
+  to?: string;
+}
+
+function dateFilters(alias: string, { from, to, retailId }: DashboardFilters, params: any[]) {
   const where = [`${alias}.status = 'COMPLETED'`];
   if (retailId) { where.push(`${alias}.retail_id = ?`); params.push(retailId); }
   if (from) { where.push(`${alias}.created_at >= ?`); params.push(from); }
@@ -8,11 +15,11 @@ function dateFilters(alias, { from, to, retailId }, params) {
   return where.join(' AND ');
 }
 
-async function getOverview({ retailId, from, to } = {}) {
-  const params = [];
+async function getOverview({ retailId, from, to }: DashboardFilters = {}) {
+  const params: any[] = [];
   const where = dateFilters('s', { retailId, from, to }, params);
 
-  const [totals] = await pool.query(
+  const [totals] = await pool.query<RowDataPacket[]>(
     `SELECT
        COUNT(*) AS transaction_count,
        COALESCE(SUM(s.total), 0) AS revenue,
@@ -21,9 +28,9 @@ async function getOverview({ retailId, from, to } = {}) {
     params
   );
 
-  const params2 = [];
+  const params2: any[] = [];
   const where2 = dateFilters('s', { retailId, from, to }, params2);
-  const [profitRows] = await pool.query(
+  const [profitRows] = await pool.query<RowDataPacket[]>(
     `SELECT
        COALESCE(SUM(si.unit_cost * si.quantity), 0) AS cogs,
        COALESCE(SUM((si.unit_price - si.unit_cost) * si.quantity), 0) AS profit,
@@ -34,7 +41,7 @@ async function getOverview({ retailId, from, to } = {}) {
     params2
   );
 
-  const [daily] = await pool.query(
+  const [daily] = await pool.query<RowDataPacket[]>(
     `SELECT DATE(s.created_at) AS day,
             COUNT(*) AS transactions,
             COALESCE(SUM(s.total), 0) AS revenue
@@ -45,7 +52,6 @@ async function getOverview({ retailId, from, to } = {}) {
     params.slice() // reuse same filters; params array was consumed in order but same values
   );
 
-  const [lowStocksParams] = [retailId ? [retailId] : []];
   let lowSql = `
     SELECT rs.retail_id, r.name AS retail_name, rs.commodity_id, c.name AS commodity_name,
            rs.quantity, rs.min_stock, (rs.quantity - rs.reserved) AS available
@@ -57,7 +63,7 @@ async function getOverview({ retailId, from, to } = {}) {
   const lowArgs = [];
   if (retailId) { lowSql += ' AND rs.retail_id = ?'; lowArgs.push(retailId); }
   lowSql += ' ORDER BY (rs.quantity - rs.min_stock) ASC, c.name LIMIT 20';
-  const [lowStocks] = await pool.query(lowSql, lowArgs);
+  const [lowStocks] = await pool.query<RowDataPacket[]>(lowSql, lowArgs);
 
   return {
     filters: { retail_id: retailId || null, from: from || null, to: to || null },
@@ -74,13 +80,13 @@ async function getOverview({ retailId, from, to } = {}) {
   };
 }
 
-async function getProfitByRetail({ from, to } = {}) {
-  const params = [];
+async function getProfitByRetail({ from, to }: Pick<DashboardFilters, 'from' | 'to'> = {}) {
+  const params: any[] = [];
   const conditions = ["s.status = 'COMPLETED'"];
   if (from) { conditions.push('s.created_at >= ?'); params.push(from); }
   if (to) { conditions.push('s.created_at <= ?'); params.push(to); }
   const where = conditions.join(' AND ');
-  const [rows] = await pool.query(
+  const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT s.retail_id, r.code, r.name AS retail_name,
             COUNT(DISTINCT s.id) AS transaction_count,
             COALESCE(SUM(si.line_total), 0) AS revenue,
@@ -97,15 +103,15 @@ async function getProfitByRetail({ from, to } = {}) {
   return rows;
 }
 
-async function getItemAnalysis({ retailId, from, to, limit = 20 } = {}) {
-  const params = [];
+async function getItemAnalysis({ retailId, from, to, limit = 20 }: DashboardFilters & { limit?: number | string } = {}) {
+  const params: any[] = [];
   const conditions = ["s.status = 'COMPLETED'"];
   if (retailId) { conditions.push('s.retail_id = ?'); params.push(retailId); }
   if (from) { conditions.push('s.created_at >= ?'); params.push(from); }
   if (to) { conditions.push('s.created_at <= ?'); params.push(to); }
   const where = conditions.join(' AND ');
   const lim = Math.min(Number(limit) || 20, 100);
-  const [rows] = await pool.query(
+  const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT si.commodity_id, si.sku, si.name,
             SUM(si.quantity) AS qty_sold,
             SUM(si.line_total) AS revenue,
@@ -122,4 +128,4 @@ async function getItemAnalysis({ retailId, from, to, limit = 20 } = {}) {
   return rows;
 }
 
-module.exports = { getOverview, getProfitByRetail, getItemAnalysis };
+export { getOverview, getProfitByRetail, getItemAnalysis };

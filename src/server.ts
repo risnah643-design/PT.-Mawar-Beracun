@@ -1,6 +1,6 @@
-const express = require('express');
-const path = require('path');
-const apiRoutes = require('./routes');
+import express, { ErrorRequestHandler } from 'express';
+import path from 'path';
+import apiRoutes from './routes';
 
 const app = express();
 
@@ -22,7 +22,7 @@ app.get('/', (req, res) => {
 });
 
 // Central error handler
-app.use((err, req, res, next) => {
+const errorHandler: ErrorRequestHandler = (err: Error & { status?: number; details?: unknown }, req, res, next) => {
   const status = err.status || 500;
   if (status >= 500) {
     console.error(err);
@@ -31,7 +31,8 @@ app.use((err, req, res, next) => {
     message: status >= 500 ? 'Terjadi kesalahan pada server retail' : err.message,
     ...(err.details ? { details: err.details } : {})
   });
-});
+};
+app.use(errorHandler);
 
 const PORT = Number(process.env.PORT || 3004);
 app.listen(PORT, () => {

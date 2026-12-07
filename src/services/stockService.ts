@@ -1,13 +1,20 @@
-const { randomUUID } = require('crypto');
-const pool = require('../config/db');
+import { randomUUID } from 'crypto';
+import type { RowDataPacket } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
+import pool from '../config/db';
 
-function httpError(status, message) {
-  const err = new Error(message);
-  err.status = status;
-  return err;
+interface StockInput {
+  retailId?: string;
+  commodityId?: string;
+  quantity?: number | string | null;
+  minStock?: number | string | null;
 }
 
-async function listStocks({ retailId } = {}) {
+function httpError(status: number, message: string) {
+  return Object.assign(new Error(message), { status });
+}
+
+async function listStocks({ retailId }: { retailId?: string } = {}) {
   const params = [];
   let sql = `
     SELECT s.id, s.retail_id, r.name AS retail_name, s.commodity_id, c.sku, c.name AS commodity_name,
@@ -22,19 +29,19 @@ async function listStocks({ retailId } = {}) {
     params.push(retailId);
   }
   sql += ' ORDER BY r.name, c.name';
-  const [rows] = await pool.query(sql, params);
+  const [rows] = await pool.query<RowDataPacket[]>(sql, params);
   return rows;
 }
 
-async function upsertStock({ retailId, commodityId, quantity, minStock }) {
+async function upsertStock({ retailId, commodityId, quantity, minStock }: StockInput) {
   if (!retailId || !commodityId) throw httpError(400, 'retailId dan commodityId wajib diisi');
 
-  const [retails] = await pool.query('SELECT id FROM retails WHERE id = ?', [retailId]);
+  const [retails] = await pool.query<RowDataPacket[]>('SELECT id FROM retails WHERE id = ?', [retailId]);
   if (!retails.length) throw httpError(404, 'Retail tidak ditemukan');
-  const [commodities] = await pool.query('SELECT id FROM commodities WHERE id = ?', [commodityId]);
+  const [commodities] = await pool.query<RowDataPacket[]>('SELECT id FROM commodities WHERE id = ?', [commodityId]);
   if (!commodities.length) throw httpError(404, 'Barang/komoditas tidak ditemukan');
 
-  const [existing] = await pool.query(
+  const [existing] = await pool.query<RowDataPacket[]>(
     'SELECT id, quantity, reserved FROM retail_stocks WHERE retail_id = ? AND commodity_id = ?',
     [retailId, commodityId]
   );
@@ -65,8 +72,8 @@ async function upsertStock({ retailId, commodityId, quantity, minStock }) {
   return { id, retail_id: retailId, commodity_id: commodityId, quantity: qty, min_stock: min };
 }
 
-async function adjustStock(conn, retailId, commodityId, deltaQty) {
-  const [rows] = await conn.query(
+async function adjustStock(conn: PoolConnection, retailId: string, commodityId: string, deltaQty: number) {
+  const [rows] = await conn.query<RowDataPacket[]>(
     'SELECT id, quantity, reserved, min_stock FROM retail_stocks WHERE retail_id = ? AND commodity_id = ? FOR UPDATE',
     [retailId, commodityId]
   );
@@ -82,4 +89,4 @@ async function adjustStock(conn, retailId, commodityId, deltaQty) {
   return { ...stock, quantity: newQty, isLow: newQty <= stock.min_stock };
 }
 
-module.exports = { listStocks, upsertStock, adjustStock, httpError };
+export { listStocks, upsertStock, adjustStock, httpError };

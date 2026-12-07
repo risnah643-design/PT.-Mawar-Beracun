@@ -17,29 +17,29 @@ Service **Retail** untuk tugas microservices rantai pasok. Bagian ini mencakup t
 - **Permintaan restock**: buat permintaan restock ke gudang, alur status (REQUESTED → APPROVED → SHIPPED → RECEIVED/CANCELLED), konfirmasi penerimaan menambah stok.
 - **Dashboard**: ringkasan omzet/transaksi/laba-rugi (HPP/COGS), penjualan harian, analisis barang terjual, perbandingan antar retail, peringatan stok menipis.
 
-> Dibuat mandiri (standalone) dengan Node.js + Express + MySQL agar mudah didemokan, dan disiapkan agar bisa diintegrasikan dengan Gateway/service lain (Commodity, Payment, Warehouse/Distribution) sesuai arsitektur microservice.
+> Dibuat mandiri (standalone) dengan TypeScript, Bun, Express, dan MySQL agar mudah didemokan, serta disiapkan untuk integrasi dengan Gateway/service lain (Commodity, Payment, Warehouse/Distribution) sesuai arsitektur microservice.
 
 ## Stack
-- Node.js, Express
+- TypeScript, Bun, Express (backend)
 - MySQL/MariaDB (`mysql2/promise`)
-- Frontend statis sederhana (HTML/CSS/JS) di folder `public/`
+- Frontend statis sederhana (HTML/CSS/JavaScript) di folder `public/`
 
 ## Struktur
 - `migrations/0001_init.sql` — skema database + data contoh (2 retail, 4 komoditas, stok awal)
-- `src/config/db.js` — koneksi pool MySQL (env)
-- `src/services/` — logika bisnis (retail, stock, sales/POS, restock, dashboard)
-- `src/routes/index.js` — definisi REST API `/api/*`
-- `src/server.js` — bootstrap Express
+- `src/config/db.ts` — koneksi pool MySQL (env)
+- `src/services/` — logika bisnis TypeScript (retail, stock, sales/POS, restock, dashboard)
+- `src/routes/index.ts` — definisi REST API `/api/*`
+- `src/server.ts` — bootstrap Express
 - `public/` — UI: `login.html`, `index.html` (dashboard), `kasir.html` (POS), `stok.html`, `restock.html`, `produk.html`
 
 ## Prasyarat
-- Node.js 18+ (disarankan)
+- Bun 1.4+
 - MySQL/MariaDB berjalan lokal
 
 ## Setup & Menjalankan
 1. Install dependency:
    ```bash
-   npm install
+   bun install
    ```
 2. Buat database dan tabel + seed data:
    ```bash
@@ -55,9 +55,21 @@ Service **Retail** untuk tugas microservices rantai pasok. Bagian ini mencakup t
    - `PORT` (default `3004`)
 4. Jalankan service:
    ```bash
-   npm start
+   bun run start
    ```
 5. Buka browser: `http://localhost:3004`
+
+Untuk mode pengembangan dengan restart otomatis:
+```bash
+bun run dev
+```
+
+Periksa tipe TypeScript dengan:
+```bash
+bun run typecheck
+```
+
+Di Windows, [jalankan.bat](jalankan.bat) dapat digunakan setelah Bun dan Laragon/XAMPP terpasang.
 
 ## Akun Demo (UI)
 Login lokal untuk simulasi peran; API memeriksa bearer token demo dan hak akses per peran:

@@ -1,18 +1,26 @@
-const { randomUUID } = require('crypto');
-const pool = require('../config/db');
-const { httpError } = require('./stockService');
+import { randomUUID } from 'crypto';
+import type { RowDataPacket } from 'mysql2';
+import pool from '../config/db';
+import { httpError } from './stockService';
+
+interface RetailInput {
+  code?: string;
+  name?: string;
+  address?: string | null;
+  isActive?: boolean;
+}
 
 async function listRetails() {
-  const [rows] = await pool.query('SELECT * FROM retails ORDER BY name');
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM retails ORDER BY name');
   return rows;
 }
 
-async function getRetail(id) {
-  const [rows] = await pool.query('SELECT * FROM retails WHERE id = ?', [id]);
+async function getRetail(id: string) {
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM retails WHERE id = ?', [id]);
   return rows[0] || null;
 }
 
-async function createRetail({ code, name, address, isActive = true }) {
+async function createRetail({ code, name, address, isActive = true }: RetailInput) {
   if (!code || !name) throw httpError(400, 'code dan name wajib diisi');
   const id = randomUUID();
   await pool.query(
@@ -22,7 +30,7 @@ async function createRetail({ code, name, address, isActive = true }) {
   return getRetail(id);
 }
 
-async function updateRetail(id, payload) {
+async function updateRetail(id: string, payload: RetailInput) {
   const existing = await getRetail(id);
   if (!existing) return null;
   const code = payload.code != null ? String(payload.code).trim() : existing.code;
@@ -37,11 +45,11 @@ async function updateRetail(id, payload) {
   return getRetail(id);
 }
 
-async function deleteRetail(id) {
+async function deleteRetail(id: string) {
   const existing = await getRetail(id);
   if (!existing) return false;
   await pool.query('UPDATE retails SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
   return true;
 }
 
-module.exports = { listRetails, getRetail, createRetail, updateRetail, deleteRetail };
+export { listRetails, getRetail, createRetail, updateRetail, deleteRetail };

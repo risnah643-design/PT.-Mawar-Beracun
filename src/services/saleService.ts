@@ -1,8 +1,37 @@
-const { randomUUID } = require('crypto');
-const pool = require('../config/db');
-const { httpError } = require('./stockService');
+import { randomUUID } from 'crypto';
+import type { RowDataPacket } from 'mysql2';
+import pool from '../config/db';
+import { httpError } from './stockService';
 
-function normalizeItems(body) {
+interface SaleItemInput {
+  commodity_id?: string;
+  commodityId?: string;
+  quantity?: number | string;
+  qty?: number | string;
+}
+
+interface SalePayload {
+  retail_id?: string;
+  retailId?: string;
+  cashier_name?: string;
+  cashierName?: string;
+  payment_method?: string;
+  paymentMethod?: string;
+  status?: string;
+  items?: SaleItemInput[];
+  commodity_id?: string;
+  quantity?: number | string;
+  qty?: number | string;
+}
+
+interface SaleRecord extends RowDataPacket {
+  id: string;
+  retail_id: string;
+  total: number | string;
+  status: string;
+}
+
+function normalizeItems(body: SalePayload): SaleItemInput[] {
   if (Array.isArray(body.items) && body.items.length) return body.items;
   if (body.commodity_id && body.quantity != null) {
     return [{ commodity_id: body.commodity_id, quantity: body.quantity }];
@@ -10,7 +39,7 @@ function normalizeItems(body) {
   return [];
 }
 
-async function createSale(payload) {
+async function createSale(payload: SalePayload) {
   const retailId = payload.retail_id || payload.retailId;
   const cashierName = payload.cashier_name || payload.cashierName || 'Kasir';
   const paymentMethod = String(payload.payment_method || payload.paymentMethod || 'CASH').toUpperCase();
@@ -36,11 +65,11 @@ async function createSale(payload) {
   try {
     await conn.beginTransaction();
 
-    const [retails] = await conn.query('SELECT id, is_active FROM retails WHERE id = ? FOR UPDATE', [retailId]);
+    const [retails] = await conn.query<RowDataPacket[]>('SELECT id, is_active FROM retails WHERE id = ? FOR UPDATE', [retailId]);
     if (!retails.length || !retails[0].is_active) throw httpError(404, 'Retail tidak ditemukan atau tidak aktif');
 
     const placeholders = commodityIds.map(() => '?').join(',');
-    const [commodities] = await conn.query(
+    const [commodities] = await conn.query<RowDataPacket[]>(
       `SELECT id, sku, name, unit, selling_price, cost_price, is_active
        FROM commodities WHERE id IN (${placeholders}) FOR UPDATE`,
       commodityIds
@@ -48,7 +77,7 @@ async function createSale(payload) {
     if (commodities.length !== commodityIds.length) throw httpError(404, 'Ada barang yang tidak ditemukan');
     const commMap = new Map(commodities.map(c => [c.id, c]));
 
-    const [stocks] = await conn.query(
+    const [stocks] = await conn.query<RowDataPacket[]>(
       `SELECT id, commodity_id, quantity, reserved, min_stock
        FROM retail_stocks WHERE retail_id = ? AND commodity_id IN (${placeholders}) FOR UPDATE`,
       [retailId, ...commodityIds]
@@ -112,6 +141,7 @@ async function createSale(payload) {
 
     await conn.commit();
     const sale = await getSaleById(saleId);
+    if (!sale) throw new Error('Transaksi tidak ditemukan setelah dibuat');
     return { sale, warnings };
   } catch (err) {
     await conn.rollback();
@@ -121,7 +151,13 @@ async function createSale(payload) {
   }
 }
 
-async function listSales({ retailId, status, from, to, limit = 100 } = {}) {
+async function listSales({ retailId, status, from, to, limit = 100 }: {
+  retailId?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+  limit?: number | string;
+} = {}) {
   const where = [];
   const params = [];
   if (retailId) { where.push('s.retail_id = ?'); params.push(retailId); }
@@ -138,18 +174,18 @@ async function listSales({ retailId, status, from, to, limit = 100 } = {}) {
     LIMIT ?
   `;
   params.push(Math.min(Number(limit) || 100, 500));
-  const [rows] = await pool.query(sql, params);
+  const [rows] = await pool.query<RowDataPacket[]>(sql, params);
   return rows;
 }
 
-async function getSaleById(id) {
-  const [sales] = await pool.query(
+async function getSaleById(id: string): Promise<(SaleRecord & { items: RowDataPacket[] }) | null> {
+  const [sales] = await pool.query<SaleRecord[]>(
     `SELECT s.*, r.name AS retail_name, r.code AS retail_code
      FROM sales s JOIN retails r ON r.id = s.retail_id WHERE s.id = ?`,
     [id]
   );
   if (!sales.length) return null;
-  const [items] = await pool.query(
+  const [items] = await pool.query<RowDataPacket[]>(
     `SELECT id, commodity_id, sku, name, quantity, unit_price, unit_cost, line_total
      FROM sale_items WHERE sale_id = ? ORDER BY name`,
     [id]
@@ -157,18 +193,18 @@ async function getSaleById(id) {
   return { ...sales[0], items };
 }
 
-async function markSalePaid(id) {
+async function markSalePaid(id: string) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [sales] = await conn.query('SELECT * FROM sales WHERE id = ? FOR UPDATE', [id]);
+    const [sales] = await conn.query<RowDataPacket[]>('SELECT * FROM sales WHERE id = ? FOR UPDATE', [id]);
     if (!sales.length) throw httpError(404, 'Transaksi tidak ditemukan');
     const sale = sales[0];
     if (sale.status !== 'PENDING') throw httpError(409, `Transaksi sudah ${sale.status}`);
 
-    const [items] = await conn.query('SELECT commodity_id, quantity FROM sale_items WHERE sale_id = ? ORDER BY commodity_id', [id]);
+    const [items] = await conn.query<RowDataPacket[]>('SELECT commodity_id, quantity FROM sale_items WHERE sale_id = ? ORDER BY commodity_id', [id]);
     for (const item of items) {
-      const [stocks] = await conn.query(
+      const [stocks] = await conn.query<RowDataPacket[]>(
         'SELECT id, quantity, reserved FROM retail_stocks WHERE retail_id = ? AND commodity_id = ? FOR UPDATE',
         [sale.retail_id, item.commodity_id]
       );
@@ -194,19 +230,19 @@ async function markSalePaid(id) {
   }
 }
 
-async function cancelSale(id) {
+async function cancelSale(id: string) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [sales] = await conn.query('SELECT * FROM sales WHERE id = ? FOR UPDATE', [id]);
+    const [sales] = await conn.query<RowDataPacket[]>('SELECT * FROM sales WHERE id = ? FOR UPDATE', [id]);
     if (!sales.length) throw httpError(404, 'Transaksi tidak ditemukan');
     const sale = sales[0];
     if (sale.status === 'CANCELLED') throw httpError(409, 'Transaksi sudah dibatalkan');
     if (!['PENDING', 'COMPLETED'].includes(sale.status)) throw httpError(409, `Transaksi tidak dapat dibatalkan dari status ${sale.status}`);
 
-    const [items] = await conn.query('SELECT commodity_id, quantity FROM sale_items WHERE sale_id = ? ORDER BY commodity_id', [id]);
+    const [items] = await conn.query<RowDataPacket[]>('SELECT commodity_id, quantity FROM sale_items WHERE sale_id = ? ORDER BY commodity_id', [id]);
     for (const item of items) {
-      const [stocks] = await conn.query(
+      const [stocks] = await conn.query<RowDataPacket[]>(
         'SELECT id FROM retail_stocks WHERE retail_id = ? AND commodity_id = ? FOR UPDATE',
         [sale.retail_id, item.commodity_id]
       );
@@ -234,4 +270,4 @@ async function cancelSale(id) {
   }
 }
 
-module.exports = { createSale, listSales, getSaleById, markSalePaid, cancelSale };
+export { createSale, listSales, getSaleById, markSalePaid, cancelSale };
