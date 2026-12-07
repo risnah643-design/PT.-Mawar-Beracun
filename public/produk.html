@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kelola Produk - ms-04 Retail</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav id="app-nav"></nav>
+  <div class="container">
+    <h1>Kelola Produk</h1>
+    <p class="muted">Tambah produk atau perbarui nama, SKU, satuan, harga jual, dan harga modal. Setelah menambah produk, atur stoknya per cabang melalui menu Stok Retail.</p>
+
+    <div class="grid" style="grid-template-columns: minmax(280px, 1fr) 1.4fr; margin-top:16px;">
+      <div class="card">
+        <h3 id="form-title">Tambah Produk</h3>
+        <form id="product-form">
+          <label for="sku">SKU</label>
+          <input id="sku" maxlength="50" required>
+
+          <label for="name">Nama Produk</label>
+          <input id="name" maxlength="150" required>
+
+          <label for="unit">Satuan</label>
+          <input id="unit" maxlength="30" placeholder="contoh: pcs, cup, btl" required>
+
+          <label for="selling-price">Harga Jual (Rp)</label>
+          <input id="selling-price" type="number" min="0" max="999999999999.99" step="0.01" required>
+
+          <label for="cost-price">Harga Modal (Rp)</label>
+          <input id="cost-price" type="number" min="0" max="999999999999.99" step="0.01" required>
+
+          <div class="actions mt">
+            <button id="save-button" type="submit">Simpan Produk</button>
+            <button id="cancel-button" class="secondary" type="button" hidden>Batal Edit</button>
+          </div>
+          <div id="product-status" class="status" role="status" aria-live="polite"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="row" style="align-items:center;">
+          <h3 style="flex:1;">Daftar Produk</h3>
+          <button class="secondary small" type="button" onclick="loadProducts()">Muat Ulang</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr><th>SKU</th><th>Produk</th><th>Satuan</th><th>Harga Jual</th><th>Harga Modal</th><th>Aksi</th></tr>
+            </thead>
+            <tbody id="products-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    requireAuth(['OWNER']);
+    renderNav('produk');
+
+    let products = [];
+    let editingId = null;
+    const form = qs('product-form');
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char]));
+    }
+
+    async function loadProducts() {
+      try {
+        const { data } = await api('/api/commodities');
+        products = data || [];
+        qs('products-body').innerHTML = products.map(product => `
+          <tr>
+            <td>${escapeHtml(product.sku)}</td>
+            <td>${escapeHtml(product.name)}${product.is_active ? '' : ' (Nonaktif)'}</td>
+            <td>${escapeHtml(product.unit)}</td>
+            <td>${fmtRp(product.selling_price)}</td>
+            <td>${fmtRp(product.cost_price)}</td>
+            <td><button class="small secondary" type="button" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button></td>
+          </tr>
+        `).join('') || '<tr><td colspan="6" class="muted">Belum ada produk</td></tr>';
+        setStatus('product-status', '');
+      } catch (err) {
+        setStatus('product-status', err.message, false);
+      }
+    }
+
+    function editProduct(id) {
+      const product = products.find(item => item.id === id);
+      if (!product) {
+        setStatus('product-status', 'Produk tidak ditemukan. Muat ulang daftar produk.', false);
+        return;
+      }
+      editingId = id;
+      qs('sku').value = product.sku;
+      qs('name').value = product.name;
+      qs('unit').value = product.unit;
+      qs('selling-price').value = product.selling_price;
+      qs('cost-price').value = product.cost_price;
+      qs('form-title').textContent = 'Edit Produk';
+      qs('save-button').textContent = 'Simpan Perubahan';
+      qs('cancel-button').hidden = false;
+      setStatus('product-status', `Mengedit ${product.name}.`);
+      qs('sku').focus();
+    }
+
+    function resetForm() {
+      editingId = null;
+      form.reset();
+      qs('form-title').textContent = 'Tambah Produk';
+      qs('save-button').textContent = 'Simpan Produk';
+      qs('cancel-button').hidden = true;
+      setStatus('product-status', '');
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const payload = {
+        sku: qs('sku').value.trim(),
+        name: qs('name').value.trim(),
+        unit: qs('unit').value.trim(),
+        selling_price: qs('selling-price').value,
+        cost_price: qs('cost-price').value
+      };
+      const path = editingId ? `/api/commodities/${encodeURIComponent(editingId)}` : '/api/commodities';
+      const method = editingId ? 'PUT' : 'POST';
+
+      try {
+        const result = await api(path, { method, body: JSON.stringify(payload) });
+        setStatus('product-status', result.message, true);
+        resetForm();
+        await loadProducts();
+      } catch (err) {
+        setStatus('product-status', err.message, false);
+      }
+    });
+
+    qs('cancel-button').addEventListener('click', resetForm);
+    loadProducts();
+  </script>
+</body>
+</html>
